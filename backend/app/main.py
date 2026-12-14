@@ -6,7 +6,9 @@ from sqlalchemy import text
 
 from app.db.base import Base
 from app.db.session import engine
-import app.models
+from app.api.auth import router as auth_router
+from app.api.categories import router as categories_router
+from app.api.products import router as products_router
 
 
 @asynccontextmanager
@@ -22,6 +24,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(auth_router)
+app.include_router(categories_router)
+app.include_router(products_router)
 
 
 @app.get("/health")

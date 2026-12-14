@@ -24,10 +24,20 @@ React/Vite frontend, a FastAPI backend, and SQLAlchemy database models.
 
    ```powershell
    Copy-Item .env.example .env
+   py -c "import secrets; print(secrets.token_urlsafe(32))"
    py -m venv .venv
    .\.venv\Scripts\Activate.ps1
-   py -m pip install -r backend\requirements.txt
+   py -m pip install -r backend\requirements-dev.txt
    uvicorn app.main:app --app-dir backend --reload
+   ```
+
+   Paste the generated value into `JWT_SECRET_KEY` in `.env` before starting
+   the API. Account registration always creates a customer; to provision an
+   administrator, register its account first, then promote that account using
+   PostgreSQL:
+
+   ```powershell
+   psql -U postgres -d shopflow -c "UPDATE users SET role = 'admin' WHERE email = 'admin@example.com';"
    ```
 
    The API is available at `http://localhost:8000`; interactive API docs are at
@@ -46,6 +56,35 @@ React/Vite frontend, a FastAPI backend, and SQLAlchemy database models.
    Open the Vite URL printed in the terminal (normally
    `http://localhost:5173`).
 
+## Day 2 API
+
+- `POST /auth/register`: create a customer account (email and password of at
+  least 12 characters and no more than 72 UTF-8 bytes). Registration does not
+  accept a role.
+- `POST /auth/login`: submit `username` (email) and `password` as form data to
+  receive a short-lived JWT access token.
+- `GET /products`: list active products; optional `name`, `category_id`,
+  `min_price`, and `max_price` query parameters can be combined.
+- `GET /products/{product_id}`: read an active product.
+- `POST`, `PATCH`, and `DELETE /products[/{product_id}]`: administrator only.
+- `GET /categories` and `GET /categories/{category_id}`: list/read categories.
+- `POST`, `PATCH`, and `DELETE /categories[/{category_id}]`: administrator
+  only.
+
+Send the token in `Authorization: Bearer <token>` for protected operations.
+The API reloads the user and role from the database for each request. Passwords
+are stored as bcrypt hashes. Set a unique `JWT_SECRET_KEY` of at least 32
+characters; the API refuses to issue or validate tokens with a missing or weak
+key.
+
+Import [ShopFlow.postman_collection.json](./postman/ShopFlow.postman_collection.json)
+into Postman. Register the collection's `adminEmail` account with
+`POST /auth/register`, promote it with the SQL command above, then run the
+collection with its variables configured. It tests registration/login,
+customer access restrictions, category/product CRUD, and product
+search/filtering. The backend regression tests can be run with
+`$env:PYTHONPATH = "backend"; py -m pytest backend\tests` in PowerShell.
+
 ## Database model
 
 - `users`: unique email, password hash, and `customer`/`admin` role
@@ -55,20 +94,25 @@ React/Vite frontend, a FastAPI backend, and SQLAlchemy database models.
 - `order_items`: quantity and purchase-time name/price snapshots
 
 Amounts use fixed-precision decimals. Foreign keys and basic quantity checks
-protect referential integrity. Authentication, API endpoints for catalog and
-orders, and schema migrations are subsequent implementation work.
+protect referential integrity. Order placement and schema migrations are
+subsequent implementation work.
 
 ## Project layout
 
 ```text
 backend/
   app/
+    api/        Authentication, category, and product endpoints
     core/       Configuration
     db/         SQLAlchemy base and session
     models/     Users, products, categories, orders, order items
+    schemas/    API request and response validation
     main.py     FastAPI application
   requirements.txt
+  requirements-dev.txt
 frontend/
   src/          React entry point and starter page
+postman/
+  ShopFlow.postman_collection.json
 .env.example
 ```
