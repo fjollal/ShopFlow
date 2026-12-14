@@ -56,6 +56,10 @@ React/Vite frontend, a FastAPI backend, and SQLAlchemy database models.
    Open the Vite URL printed in the terminal (normally
    `http://localhost:5173`).
 
+   The storefront uses `http://localhost:8000` as its API by default. To use
+   another backend URL, set `VITE_API_BASE_URL` in the frontend environment
+   before starting Vite.
+
 ## Day 2 API
 
 - `POST /auth/register`: create a customer account (email and password of at
@@ -76,6 +80,13 @@ The API reloads the user and role from the database for each request. Passwords
 are stored as bcrypt hashes. Set a unique `JWT_SECRET_KEY` of at least 32
 characters; the API refuses to issue or validate tokens with a missing or weak
 key.
+
+The customer storefront supports account registration and login, product
+browsing and search, category and price filters, product details, and a
+shopping bag with quantity controls and totals. Since the API does not yet
+provide cart endpoints or product image fields, the bag is saved in the
+customer's browser and the storefront uses representative product imagery.
+Checkout is not yet available.
 
 Import [ShopFlow.postman_collection.json](./postman/ShopFlow.postman_collection.json)
 into Postman. Register the collection's `adminEmail` account with
