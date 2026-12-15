@@ -15,11 +15,9 @@ if TYPE_CHECKING:
 
 class OrderStatus(str, Enum):
     PENDING = "pending"
-    PAID = "paid"
     PROCESSING = "processing"
     SHIPPED = "shipped"
     DELIVERED = "delivered"
-    CANCELLED = "cancelled"
 
 
 class Order(Base):
@@ -51,3 +49,7 @@ class Order(Base):
         back_populates="order",
         cascade="all, delete-orphan",
     )
+
+    @property
+    def customer_email(self) -> str:
+        return self.user.email

@@ -8,11 +8,17 @@ from sqlalchemy.orm import Session
 
 from app.core.config import JWT_ACCESS_TOKEN_EXPIRE_MINUTES
 from app.core.security import create_access_token, hash_password, verify_password
+from app.api.dependencies import get_current_user
 from app.db.session import get_db
 from app.models import User, UserRole
 from app.schemas.auth import RegisterRequest, TokenResponse, UserResponse
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+
+
+@router.get("/me", response_model=UserResponse)
+def get_me(user: User = Depends(get_current_user)) -> User:
+    return user
 
 
 @router.post(

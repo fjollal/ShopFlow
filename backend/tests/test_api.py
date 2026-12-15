@@ -13,7 +13,7 @@ from app.core.security import hash_password
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
-from app.models import User, UserRole
+from app.models import Product, User, UserRole
 
 
 @pytest.fixture
@@ -64,6 +64,20 @@ def create_admin(
     )
     assert response.status_code == 200
     return response.json()["access_token"]
+
+
+def create_customer_token(client: TestClient, email: str) -> str:
+    registration = client.post(
+        "/auth/register",
+        json={"email": email, "password": "Customer-password-123"},
+    )
+    assert registration.status_code == 201
+    login = client.post(
+        "/auth/login",
+        data={"username": email, "password": "Customer-password-123"},
+    )
+    assert login.status_code == 200
+    return login.json()["access_token"]
 
 
 def test_registration_login_and_customer_authorization(
@@ -275,3 +289,137 @@ def test_admin_role_is_loaded_from_database_for_each_request(
         json={"name": "Not Allowed", "slug": "not-allowed"},
     )
     assert response.status_code == 403
+
+
+def test_checkout_saves_purchase_price_and_admin_manages_order_status(
+    client: TestClient,
+    test_engine,
+) -> None:
+    admin_token = create_admin(client, test_engine)
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    product = client.post(
+        "/products",
+        headers=admin_headers,
+        json={
+            "name": "Linen Throw",
+            "slug": "linen-throw",
+            "price": "32.50",
+            "stock_quantity": 5,
+        },
+    ).json()
+    customer_token = create_customer_token(client, "buyer@example.com")
+    customer_headers = {"Authorization": f"Bearer {customer_token}"}
+
+    placed = client.post(
+        "/orders",
+        headers=customer_headers,
+        json={"items": [{"product_id": product["id"], "quantity": 2}]},
+    )
+    assert placed.status_code == 201
+    order = placed.json()
+    assert order["total_amount"] == "65.00"
+    assert order["items"][0]["product_name"] == "Linen Throw"
+    assert order["items"][0]["unit_price"] == "32.50"
+    assert order["items"][0]["line_total"] == "65.00"
+    assert order["status"] == "pending"
+    assert client.get("/orders", headers=customer_headers).json()[0]["id"] == order["id"]
+    assert client.get(f"/orders/{order['id']}", headers={}).status_code == 401
+    other_customer_headers = {
+        "Authorization": f"Bearer {create_customer_token(client, 'other-buyer@example.com')}",
+    }
+    assert client.get("/orders", headers=other_customer_headers).json() == []
+    assert client.get(
+        f"/orders/{order['id']}",
+        headers=other_customer_headers,
+    ).status_code == 404
+
+    client.patch(
+        f"/products/{product['id']}",
+        headers=admin_headers,
+        json={"price": "40.00"},
+    )
+    history = client.get("/orders", headers=customer_headers).json()[0]
+    assert history["items"][0]["unit_price"] == "32.50"
+    assert history["total_amount"] == "65.00"
+
+    assert client.patch(
+        f"/orders/{order['id']}/status",
+        headers=customer_headers,
+        json={"status": "shipped"},
+    ).status_code == 403
+    changed = client.patch(
+        f"/orders/{order['id']}/status",
+        headers=admin_headers,
+        json={"status": "shipped"},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["status"] == "shipped"
+    with Session(test_engine) as db:
+        saved_product = db.get(Product, product["id"])
+        assert saved_product is not None
+        assert saved_product.stock_quantity == 3
+
+
+def test_checkout_rejects_insufficient_or_unavailable_stock_atomically(
+    client: TestClient,
+    test_engine,
+) -> None:
+    admin_token = create_admin(client, test_engine)
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    first = client.post(
+        "/products",
+        headers=admin_headers,
+        json={
+            "name": "Small Candle",
+            "slug": "small-candle",
+            "price": "8.00",
+            "stock_quantity": 1,
+        },
+    ).json()
+    second = client.post(
+        "/products",
+        headers=admin_headers,
+        json={
+            "name": "Out of Stock Candle",
+            "slug": "out-of-stock-candle",
+            "price": "9.00",
+            "stock_quantity": 0,
+        },
+    ).json()
+    customer_headers = {
+        "Authorization": f"Bearer {create_customer_token(client, 'stock@example.com')}",
+    }
+
+    response = client.post(
+        "/orders",
+        headers=customer_headers,
+        json={
+            "items": [
+                {"product_id": first["id"], "quantity": 1},
+                {"product_id": second["id"], "quantity": 1},
+            ],
+        },
+    )
+    assert response.status_code == 409
+    assert client.get("/orders", headers=customer_headers).json() == []
+    with Session(test_engine) as db:
+        saved_first = db.get(Product, first["id"])
+        assert saved_first is not None
+        assert saved_first.stock_quantity == 1
+
+    duplicate_lines = client.post(
+        "/orders",
+        headers=customer_headers,
+        json={
+            "items": [
+                {"product_id": first["id"], "quantity": 1},
+                {"product_id": first["id"], "quantity": 1},
+            ],
+        },
+    )
+    assert duplicate_lines.status_code == 409
+    assert client.post(
+        "/orders",
+        headers=customer_headers,
+        json={"items": [{"product_id": 9999, "quantity": 1}]},
+    ).status_code == 409

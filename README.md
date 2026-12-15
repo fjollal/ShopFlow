@@ -67,6 +67,7 @@ React/Vite frontend, a FastAPI backend, and SQLAlchemy database models.
   accept a role.
 - `POST /auth/login`: submit `username` (email) and `password` as form data to
   receive a short-lived JWT access token.
+- `GET /auth/me`: return the signed-in user's account and role.
 - `GET /products`: list active products; optional `name`, `category_id`,
   `min_price`, and `max_price` query parameters can be combined.
 - `GET /products/{product_id}`: read an active product.
@@ -74,6 +75,16 @@ React/Vite frontend, a FastAPI backend, and SQLAlchemy database models.
 - `GET /categories` and `GET /categories/{category_id}`: list/read categories.
 - `POST`, `PATCH`, and `DELETE /categories[/{category_id}]`: administrator
   only.
+- `POST /orders`: place an order with `{"items":[{"product_id":1,"quantity":2}]}`
+  (authenticated customers). The API checks availability and stock, locks
+  selected products during placement, decrements inventory atomically, and
+  saves each item's name and price at purchase time. Insufficient stock or an
+  unavailable product returns `409` without creating an order or changing
+  inventory.
+- `GET /orders` and `GET /orders/{order_id}`: view the signed-in customer's
+  order history; administrators can view every order.
+- `PATCH /orders/{order_id}/status`: administrator only; accepts `pending`,
+  `processing`, `shipped`, or `delivered`.
 
 Send the token in `Authorization: Bearer <token>` for protected operations.
 The API reloads the user and role from the database for each request. Passwords
@@ -83,10 +94,11 @@ key.
 
 The customer storefront supports account registration and login, product
 browsing and search, category and price filters, product details, and a
-shopping bag with quantity controls and totals. Since the API does not yet
-provide cart endpoints or product image fields, the bag is saved in the
-customer's browser and the storefront uses representative product imagery.
-Checkout is not yet available.
+shopping bag with quantity controls and totals. Since the API does not provide
+cart endpoints or product image fields, the bag is saved in the customer's
+browser and the storefront uses representative product imagery. Signed-in
+customers can review and place orders, then view order history and purchase-time
+prices. Administrators can view all orders and update their status.
 
 Import [ShopFlow.postman_collection.json](./postman/ShopFlow.postman_collection.json)
 into Postman. Register the collection's `adminEmail` account with
@@ -101,12 +113,13 @@ search/filtering. The backend regression tests can be run with
 - `users`: unique email, password hash, and `customer`/`admin` role
 - `categories`: unique name and slug; categories can contain products
 - `products`: category, price, inventory quantity, and active state
-- `orders`: owning user, status, total, and order items
+- `orders`: owning user, status (`pending`, `processing`, `shipped`, or
+  `delivered`), total, and order items
 - `order_items`: quantity and purchase-time name/price snapshots
 
 Amounts use fixed-precision decimals. Foreign keys and basic quantity checks
-protect referential integrity. Order placement and schema migrations are
-subsequent implementation work.
+protect referential integrity. Order item names and unit prices are immutable
+purchase-time snapshots so later catalog changes do not affect order history.
 
 ## Project layout
 

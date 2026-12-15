@@ -71,10 +71,37 @@ function App() {
   const [authPassword, setAuthPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState("");
+  const [userRole, setUserRole] = useState(null);
+  const [checkoutRequested, setCheckoutRequested] = useState(false);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+  const [orders, setOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState("");
+  const [statusBusy, setStatusBusy] = useState(null);
   const [user, setUser] = useState(() => {
     const token = localStorage.getItem(TOKEN_KEY);
     return token ? localStorage.getItem("shopflow-email") : null;
   });
+
+  useEffect(() => {
+    if (page !== "orders" || !user) return undefined;
+    const controller = new AbortController();
+    setOrdersLoading(true);
+    setOrdersError("");
+    Promise.all([
+      apiRequest("/orders", { signal: controller.signal }),
+      apiRequest("/auth/me", { signal: controller.signal }),
+    ]).then(([orderList, profile]) => {
+      setOrders(orderList);
+      setUserRole(profile.role);
+    }).catch((error) => {
+      if (error.name !== "AbortError") setOrdersError(error.message);
+    }).finally(() => {
+      if (!controller.signal.aborted) setOrdersLoading(false);
+    });
+    return () => controller.abort();
+  }, [page, user]);
 
   const loadCatalog = useCallback(async (signal) => {
     setLoading(true);
@@ -147,6 +174,54 @@ function App() {
     setCart((current) => current.filter((item) => item.product.id !== productId));
   }
 
+  function continueToCheckout() {
+    setCheckoutError("");
+    if (!user) {
+      setCheckoutRequested(true);
+      setPage("auth");
+      setAuthMode("login");
+      setAuthError("");
+      return;
+    }
+    setPage("checkout");
+  }
+
+  async function placeOrder() {
+    setCheckoutBusy(true);
+    setCheckoutError("");
+    try {
+      const order = await apiRequest("/orders", {
+        method: "POST",
+        body: { items: cart.map(({ product, quantity }) => ({ product_id: product.id, quantity })) },
+      });
+      setCart([]);
+      setNotice(`Order #${order.id} placed successfully`);
+      window.setTimeout(() => setNotice(""), 3000);
+      setPage("orders");
+    } catch (error) {
+      setCheckoutError(error.message);
+      loadCatalog();
+    } finally {
+      setCheckoutBusy(false);
+    }
+  }
+
+  async function updateOrderStatus(orderId, status) {
+    setStatusBusy(orderId);
+    setOrdersError("");
+    try {
+      const updated = await apiRequest(`/orders/${orderId}/status`, {
+        method: "PATCH",
+        body: { status },
+      });
+      setOrders((current) => current.map((order) => order.id === updated.id ? updated : order));
+    } catch (error) {
+      setOrdersError(error.message);
+    } finally {
+      setStatusBusy(null);
+    }
+  }
+
   async function openProduct(product) {
     setSelectedProduct(product);
     setDetailLoading(true);
@@ -185,7 +260,10 @@ function App() {
         localStorage.setItem(TOKEN_KEY, tokenData.access_token);
         localStorage.setItem("shopflow-email", authEmail);
         setUser(authEmail);
-        setPage("shop");
+        const profile = await apiRequest("/auth/me");
+        setUserRole(profile.role);
+        setPage(checkoutRequested ? "checkout" : "shop");
+        setCheckoutRequested(false);
       }
     } catch (error) {
       setAuthError(error.message);
@@ -198,6 +276,7 @@ function App() {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem("shopflow-email");
     setUser(null);
+    setUserRole(null);
     setPage("shop");
   }
 
@@ -217,8 +296,10 @@ function App() {
           <button className={page === "shop" ? "nav-link active" : "nav-link"} onClick={() => { setPage("shop"); setSelectedProduct(null); }}>Shop</button>
           <button className="nav-link" onClick={() => { setPage("shop"); document.getElementById("collection")?.scrollIntoView({ behavior: "smooth" }); }}>New arrivals</button>
           <button className="nav-link" onClick={() => { setPage("shop"); document.getElementById("collection")?.scrollIntoView({ behavior: "smooth" }); }}>Our story</button>
+          {user && <button className={page === "orders" ? "nav-link active" : "nav-link"} onClick={() => setPage("orders")}>Orders</button>}
         </nav>
         <div className="header-actions">
+          {user && <button className="orders-mobile-button" onClick={() => setPage("orders")}>Orders</button>}
           <button className="icon-button account-button" onClick={() => { setPage("auth"); setAuthError(""); }} aria-label={user ? `Signed in as ${user}` : "Sign in"}>
             <Icon name="user" /><span className="account-label">{user ? user.split("@")[0] : "Account"}</span>
           </button>
@@ -375,9 +456,75 @@ function App() {
                 <div className="summary-row"><span>Shipping</span><span>{subtotal >= 75 ? "On us" : "Calculated at checkout"}</span></div>
                 {subtotal < 75 && <p className="shipping-note">You’re {money(75 - subtotal)} away from free shipping.</p>}
                 <div className="summary-total"><span>Total</span><strong>{money(subtotal)}</strong></div>
-                <button className="dark-button checkout-button" disabled>Checkout <span>Coming soon</span></button>
-                <p className="checkout-note">Secure checkout is coming soon. Your bag is saved on this device.</p>
+                <button className="dark-button checkout-button" onClick={continueToCheckout}>Continue to checkout <span>↗</span></button>
+                <p className="checkout-note">Your order will be confirmed after stock is checked.</p>
               </aside>
+            </div>
+          )}
+        </main>
+      )}
+
+      {page === "checkout" && (
+        <main className="cart-page checkout-page">
+          <button className="back-link" onClick={() => setPage("cart")}><Icon name="arrow" size={17} /> Back to your bag</button>
+          <div className="cart-heading"><div><p className="eyebrow">ALMOST YOURS</p><h1>Review your order<span>.</span></h1></div></div>
+          {cart.length === 0 ? (
+            <div className="state-card empty-cart"><span className="empty-flower">✳</span><h3>Your bag is empty.</h3><p>Add something lovely before checking out.</p><button className="dark-button" onClick={() => setPage("shop")}>Explore the collection <span>↗</span></button></div>
+          ) : (
+            <div className="cart-layout">
+              <section className="checkout-items" aria-label="Items in your order">
+                <div className="cart-table-head"><span>ITEM</span><span>QUANTITY</span><span>SUBTOTAL</span></div>
+                {cart.map(({ product, quantity }) => (
+                  <article className="cart-item" key={product.id}>
+                    <div className="cart-product-image"><img src={imageFor(product)} alt="" /></div>
+                    <div className="cart-product-detail"><p className="product-category">In your order</p><span className="product-name">{product.name}</span><span>{money(product.price)} each</span></div>
+                    <span className="checkout-quantity">Qty {quantity}</span>
+                    <strong className="cart-line-total">{money(Number(product.price) * quantity)}</strong>
+                  </article>
+                ))}
+              </section>
+              <aside className="order-summary">
+                <p className="eyebrow">A LITTLE RECAP</p><h2>Order summary</h2>
+                <div className="summary-row"><span>Items ({cartCount})</span><strong>{money(subtotal)}</strong></div>
+                <div className="summary-row"><span>Shipping</span><span>{subtotal >= 75 ? "On us" : "Calculated at checkout"}</span></div>
+                <div className="summary-total"><span>Total</span><strong>{money(subtotal)}</strong></div>
+                {checkoutError && <p className="form-error" role="alert">{checkoutError}</p>}
+                <button className="dark-button checkout-button" onClick={placeOrder} disabled={checkoutBusy}>
+                  {checkoutBusy ? "Placing your order..." : "Place order"} <span>↗</span>
+                </button>
+                <p className="checkout-note">Stock and current prices are verified when you place your order.</p>
+              </aside>
+            </div>
+          )}
+        </main>
+      )}
+
+      {page === "orders" && (
+        <main className="cart-page orders-page">
+          <div className="cart-heading"><div><p className="eyebrow">{userRole === "admin" ? "SHOPFLOW MANAGEMENT" : "YOUR SHOPFLOW STORY"}</p><h1>{userRole === "admin" ? "All orders" : "Your orders"}<span>.</span></h1></div></div>
+          {ordersError && <p className="form-error orders-error" role="alert">{ordersError}</p>}
+          {ordersLoading ? <div className="state-card"><p>Loading your orders...</p></div> : orders.length === 0 ? (
+            <div className="state-card empty-cart"><span className="empty-flower">✳</span><h3>No orders just yet.</h3><p>Your past purchases will find a home here.</p><button className="dark-button" onClick={() => setPage("shop")}>Find something lovely <span>↗</span></button></div>
+          ) : (
+            <div className="orders-list">
+              {orders.map((order) => (
+                <article className="order-card" key={order.id}>
+                  <div className="order-card-heading">
+                    <div><p className="eyebrow">ORDER #{order.id}</p><span>{new Date(order.created_at).toLocaleDateString()}</span>{userRole === "admin" && <span className="order-customer">{order.customer_email}</span>}</div>
+                    {userRole === "admin" ? (
+                      <label className="order-status-control">Status
+                        <select value={order.status} disabled={statusBusy === order.id} onChange={(event) => updateOrderStatus(order.id, event.target.value)}>
+                          {["pending", "processing", "shipped", "delivered"].map((item) => <option key={item} value={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}
+                        </select>
+                      </label>
+                    ) : <span className={`order-status status-${order.status}`}>{order.status[0].toUpperCase() + order.status.slice(1)}</span>}
+                  </div>
+                  <div className="order-card-items">
+                    {order.items.map((item) => <div className="order-history-item" key={item.id}><span>{item.product_name} × {item.quantity}</span><span>{money(item.line_total)}</span><small>{money(item.unit_price)} each</small></div>)}
+                  </div>
+                  <div className="order-card-total"><span>Total</span><strong>{money(order.total_amount)}</strong></div>
+                </article>
+              ))}
             </div>
           )}
         </main>
