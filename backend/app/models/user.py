@@ -9,6 +9,7 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.order import Order
+    from app.models.review import Review
 
 
 class UserRole(str, Enum):
@@ -39,3 +40,7 @@ class User(Base):
     )
 
     orders: Mapped[list["Order"]] = relationship(back_populates="user")
+    reviews: Mapped[list["Review"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )

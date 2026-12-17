@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest, API_ORIGIN } from "./api.js";
+import AdminDashboard from "./AdminDashboard.jsx";
+import ProductReviews from "./ProductReviews.jsx";
 
 const CART_KEY = "shopflow-cart";
 const TOKEN_KEY = "shopflow-token";
@@ -83,6 +85,18 @@ function App() {
     const token = localStorage.getItem(TOKEN_KEY);
     return token ? localStorage.getItem("shopflow-email") : null;
   });
+
+  useEffect(() => {
+    if (!user) {
+      setUserRole(null);
+      return undefined;
+    }
+    let active = true;
+    apiRequest("/auth/me")
+      .then((profile) => { if (active) setUserRole(profile.role); })
+      .catch((error) => { if (active) setAuthError(error.message); });
+    return () => { active = false; };
+  }, [user]);
 
   useEffect(() => {
     if (page !== "orders" || !user) return undefined;
@@ -297,6 +311,7 @@ function App() {
           <button className="nav-link" onClick={() => { setPage("shop"); document.getElementById("collection")?.scrollIntoView({ behavior: "smooth" }); }}>New arrivals</button>
           <button className="nav-link" onClick={() => { setPage("shop"); document.getElementById("collection")?.scrollIntoView({ behavior: "smooth" }); }}>Our story</button>
           {user && <button className={page === "orders" ? "nav-link active" : "nav-link"} onClick={() => setPage("orders")}>Orders</button>}
+          {userRole === "admin" && <button className={page === "admin" ? "nav-link active" : "nav-link"} onClick={() => setPage("admin")}>Admin</button>}
         </nav>
         <div className="header-actions">
           {user && <button className="orders-mobile-button" onClick={() => setPage("orders")}>Orders</button>}
@@ -424,6 +439,11 @@ function App() {
               <div className="detail-promise"><span>✳</span> Thoughtfully selected. Made to be kept.</div>
             </div>
           </div>
+          <ProductReviews
+            productId={selectedProduct.id}
+            user={user}
+            onSignIn={() => { setPage("auth"); setAuthMode("login"); setAuthError(""); }}
+          />
         </main>
       )}
 
@@ -528,6 +548,11 @@ function App() {
             </div>
           )}
         </main>
+      )}
+
+      {page === "admin" && userRole === "admin" && <AdminDashboard onBackToShop={() => setPage("shop")} />}
+      {page === "admin" && userRole !== "admin" && (
+        <main className="cart-page"><div className="state-card error-state"><span className="state-symbol">!</span><h3>Administrator access required.</h3><p>This area is only available to administrator accounts.</p><button className="outline-button" onClick={() => setPage("shop")}>Return to the shop</button></div></main>
       )}
 
       {page === "auth" && (

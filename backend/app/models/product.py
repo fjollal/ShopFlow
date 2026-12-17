@@ -10,6 +10,7 @@ from app.db.base import Base
 if TYPE_CHECKING:
     from app.models.category import Category
     from app.models.order_item import OrderItem
+    from app.models.review import Review
 
 
 class Product(Base):
@@ -38,3 +39,7 @@ class Product(Base):
 
     category: Mapped["Category | None"] = relationship(back_populates="products")
     order_items: Mapped[list["OrderItem"]] = relationship(back_populates="product")
+    reviews: Mapped[list["Review"]] = relationship(
+        back_populates="product",
+        cascade="all, delete-orphan",
+    )

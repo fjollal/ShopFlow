@@ -85,6 +85,13 @@ React/Vite frontend, a FastAPI backend, and SQLAlchemy database models.
   order history; administrators can view every order.
 - `PATCH /orders/{order_id}/status`: administrator only; accepts `pending`,
   `processing`, `shipped`, or `delivered`.
+- `GET /admin/dashboard`: administrator-only store totals and monthly sales for
+  the last six calendar months.
+- `GET /admin/products`: administrator-only product catalog, including hidden
+  products.
+- `GET /products/{product_id}/reviews`: list public product reviews.
+- `POST /products/{product_id}/reviews`: signed-in customers who purchased the
+  product can submit one 1–5 star review with a title and text.
 
 Send the token in `Authorization: Bearer <token>` for protected operations.
 The API reloads the user and role from the database for each request. Passwords
@@ -93,8 +100,10 @@ characters; the API refuses to issue or validate tokens with a missing or weak
 key.
 
 The customer storefront supports account registration and login, product
-browsing and search, category and price filters, product details, and a
-shopping bag with quantity controls and totals. Since the API does not provide
+browsing and search, category and price filters, product details, verified
+purchase reviews, and a shopping bag with quantity controls and totals. Admins
+have a role-gated dashboard for store statistics, monthly sales, product and
+category management, inventory updates, and order status management. Since the API does not provide
 cart endpoints or product image fields, the bag is saved in the customer's
 browser and the storefront uses representative product imagery. Signed-in
 customers can review and place orders, then view order history and purchase-time
@@ -116,6 +125,7 @@ search/filtering. The backend regression tests can be run with
 - `orders`: owning user, status (`pending`, `processing`, `shipped`, or
   `delivered`), total, and order items
 - `order_items`: quantity and purchase-time name/price snapshots
+- `reviews`: one verified-purchase rating and review per customer/product
 
 Amounts use fixed-precision decimals. Foreign keys and basic quantity checks
 protect referential integrity. Order item names and unit prices are immutable

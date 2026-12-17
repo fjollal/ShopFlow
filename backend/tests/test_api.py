@@ -13,7 +13,7 @@ from app.core.security import hash_password
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
-from app.models import Product, User, UserRole
+from app.models import Product, Review, User, UserRole
 
 
 @pytest.fixture
@@ -423,3 +423,124 @@ def test_checkout_rejects_insufficient_or_unavailable_stock_atomically(
         headers=customer_headers,
         json={"items": [{"product_id": 9999, "quantity": 1}]},
     ).status_code == 409
+
+
+def test_verified_product_reviews_require_a_purchase_and_are_persisted(
+    client: TestClient,
+    test_engine,
+) -> None:
+    admin_headers = {"Authorization": f"Bearer {create_admin(client, test_engine)}"}
+    product = client.post(
+        "/products",
+        headers=admin_headers,
+        json={
+            "name": "Stoneware Mug",
+            "slug": "stoneware-mug",
+            "price": "18.00",
+            "stock_quantity": 3,
+        },
+    ).json()
+    product_id = product["id"]
+    reviewer_headers = {
+        "Authorization": f"Bearer {create_customer_token(client, 'reviewer@example.com')}",
+    }
+    other_headers = {
+        "Authorization": f"Bearer {create_customer_token(client, 'not-a-buyer@example.com')}",
+    }
+    review_payload = {"rating": 5, "title": "Lovely quality", "body": "Feels sturdy and looks great."}
+
+    assert client.post(
+        f"/products/{product_id}/reviews",
+        headers=reviewer_headers,
+        json=review_payload,
+    ).status_code == 403
+    assert client.post(
+        f"/products/{product_id}/reviews",
+        headers={},
+        json=review_payload,
+    ).status_code == 401
+    assert client.post(
+        "/orders",
+        headers=reviewer_headers,
+        json={"items": [{"product_id": product_id, "quantity": 1}]},
+    ).status_code == 201
+
+    submitted = client.post(
+        f"/products/{product_id}/reviews",
+        headers=reviewer_headers,
+        json=review_payload,
+    )
+    assert submitted.status_code == 201
+    assert submitted.json()["rating"] == 5
+    assert client.post(
+        f"/products/{product_id}/reviews",
+        headers=reviewer_headers,
+        json=review_payload,
+    ).status_code == 409
+    assert client.post(
+        f"/products/{product_id}/reviews",
+        headers=other_headers,
+        json={**review_payload, "rating": 6},
+    ).status_code == 422
+    assert client.get(f"/products/{product_id}/reviews").json()[0]["title"] == "Lovely quality"
+
+    with Session(test_engine) as db:
+        saved = db.query(Review).filter_by(product_id=product_id).one()
+        assert saved.user_id > 0
+
+
+def test_admin_dashboard_includes_sales_and_inactive_products(
+    client: TestClient,
+    test_engine,
+) -> None:
+    admin_headers = {"Authorization": f"Bearer {create_admin(client, test_engine)}"}
+    customer_headers = {
+        "Authorization": f"Bearer {create_customer_token(client, 'dashboard-customer@example.com')}",
+    }
+    product = client.post(
+        "/products",
+        headers=admin_headers,
+        json={
+            "name": "Hidden Bowl",
+            "slug": "hidden-bowl",
+            "price": "25.00",
+            "stock_quantity": 4,
+            "is_active": False,
+        },
+    ).json()
+    assert client.get("/admin/dashboard").status_code == 401
+    assert client.get("/admin/dashboard", headers=customer_headers).status_code == 403
+    assert client.post(
+        "/orders",
+        headers=customer_headers,
+        json={"items": [{"product_id": product["id"], "quantity": 1}]},
+    ).status_code == 409
+
+    product_update = client.patch(
+        f"/products/{product['id']}",
+        headers=admin_headers,
+        json={"is_active": True},
+    )
+    assert product_update.status_code == 200
+    order = client.post(
+        "/orders",
+        headers=customer_headers,
+        json={"items": [{"product_id": product["id"], "quantity": 1}]},
+    )
+    assert order.status_code == 201
+    client.patch(
+        f"/products/{product['id']}",
+        headers=admin_headers,
+        json={"is_active": False},
+    )
+
+    stats = client.get("/admin/dashboard", headers=admin_headers)
+    assert stats.status_code == 200
+    assert stats.json()["total_products"] == 1
+    assert stats.json()["total_orders"] == 1
+    assert stats.json()["monthly_sales"] == "25.00"
+    assert stats.json()["pending_orders"] == 1
+    assert len(stats.json()["monthly_sales_history"]) == 6
+    admin_products = client.get("/admin/products", headers=admin_headers)
+    assert admin_products.status_code == 200
+    assert admin_products.json()[0]["is_active"] is False
