@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "c85e0086-9855-4db4-b4b2-94e5b10a6bdc",
-    "name": "ShopFlow Day 2 API",
-    "description": "Authentication, category/product CRUD, authorization, search, and filtering. Register and promote the admin account as described in README.md before running the collection.",
+    "name": "ShopFlow Day 6 Integration API",
+    "description": "End-to-end authentication, authorization, catalog, checkout, inventory, order management, dashboard, and verified-purchase review checks. Register and promote the admin account as described in README.md before running the collection.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -14,7 +14,8 @@
     { "key": "customerToken", "value": "" },
     { "key": "adminToken", "value": "" },
     { "key": "categoryId", "value": "" },
-    { "key": "productId", "value": "" }
+    { "key": "productId", "value": "" },
+    { "key": "orderId", "value": "" }
   ],
   "item": [
     {
@@ -296,6 +297,202 @@
               "pm.test('Product updated', () => {",
               "  pm.response.to.have.status(200);",
               "  pm.expect(pm.response.json().price).to.eql('29.99');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Customer places order",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{customerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"items\":[{\"product_id\":{{productId}},\"quantity\":1}]}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/orders"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Order created and inventory saved', () => {",
+              "  pm.response.to.have.status(201);",
+              "  const order = pm.response.json();",
+              "  pm.expect(order.items[0].product_id).to.eql(Number(pm.collectionVariables.get('productId')));",
+              "  pm.collectionVariables.set('orderId', order.id);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Customer order history",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+        "url": "{{baseUrl}}/orders"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Customer sees their own order', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().some((order) => order.id === Number(pm.collectionVariables.get('orderId')))).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Customer cannot access admin dashboard",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customerToken}}" }],
+        "url": "{{baseUrl}}/admin/dashboard"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('Customer is forbidden from admin dashboard', () => pm.response.to.have.status(403));"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Customer reviews purchased product",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{customerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"rating\":5,\"title\":\"A lovely find\",\"body\":\"Good quality and just as described.\"}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/products/{{productId}}/reviews"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Verified purchaser can submit a review', () => {",
+              "  pm.response.to.have.status(201);",
+              "  pm.expect(pm.response.json().rating).to.eql(5);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List product reviews",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/products/{{productId}}/reviews"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Submitted product review is visible', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().some((review) => review.title === 'A lovely find')).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin dashboard statistics",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": "{{baseUrl}}/admin/dashboard"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Admin dashboard returns store statistics', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().monthly_sales_history).to.have.length(6);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin views all products",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+        "url": "{{baseUrl}}/admin/products"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Admin catalog includes managed products', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().some((product) => product.id === Number(pm.collectionVariables.get('productId')))).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin updates order status",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"status\":\"processing\"}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/orders/{{orderId}}/status"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Admin can update order status', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().status).to.eql('processing');",
               "});"
             ]
           }

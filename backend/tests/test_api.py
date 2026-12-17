@@ -139,6 +139,29 @@ def test_registration_login_and_customer_authorization(
     assert client.post("/categories", json={"name": "No auth", "slug": "no-auth"}).status_code == 401
 
 
+def test_cors_allows_local_vite_fallback_but_not_unconfigured_origins(
+    client: TestClient,
+) -> None:
+    allowed = client.options(
+        "/products",
+        headers={
+            "Origin": "http://127.0.0.1:5174",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == "http://127.0.0.1:5174"
+
+    rejected = client.options(
+        "/products",
+        headers={
+            "Origin": "https://untrusted.example",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert "access-control-allow-origin" not in rejected.headers
+
+
 def test_admin_catalog_crud_and_product_filters(client: TestClient, test_engine) -> None:
     admin_token = create_admin(client, test_engine)
     headers = {"Authorization": f"Bearer {admin_token}"}

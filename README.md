@@ -43,7 +43,9 @@ React/Vite frontend, a FastAPI backend, and SQLAlchemy database models.
    The API is available at `http://localhost:8000`; interactive API docs are at
    `http://localhost:8000/docs`. On startup, SQLAlchemy creates the schema and
    tables if they do not already exist. The `/health` endpoint checks the
-   database connection.
+   database connection. Local CORS allows Vite on ports 5173 and 5174 by
+   default; set `CORS_ORIGINS` to a comma-separated list of trusted frontend
+   origins if your development server uses another port.
 
 3. In a separate terminal, run the frontend:
 
@@ -112,9 +114,10 @@ prices. Administrators can view all orders and update their status.
 Import [ShopFlow.postman_collection.json](./postman/ShopFlow.postman_collection.json)
 into Postman. Register the collection's `adminEmail` account with
 `POST /auth/register`, promote it with the SQL command above, then run the
-collection with its variables configured. It tests registration/login,
-customer access restrictions, category/product CRUD, and product
-search/filtering. The backend regression tests can be run with
+collection with its variables configured. It exercises registration/login,
+role restrictions, category/product CRUD and search, checkout and stock
+decrement, customer order history, verified reviews, dashboard statistics,
+and administrator order status updates. The backend regression tests can be run with
 `$env:PYTHONPATH = "backend"; py -m pytest backend\tests` in PowerShell.
 
 ## Database model

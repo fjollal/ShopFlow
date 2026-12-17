@@ -416,8 +416,9 @@ img { display: block; max-width: 100%; }
   .reviews-section { margin-top: 38px; }
   .review-list { grid-template-columns: 1fr; }
   .review-form-wrap { padding: 17px; }
-  .admin-page { grid-template-columns: 1fr; }
+  .admin-page { grid-template-columns: minmax(0, 1fr); }
   .admin-sidebar { min-height: auto; padding: 12px 13px; border-right: 0; border-bottom: 1px solid #e7e8df; }
+  .admin-sidebar, .admin-sidebar nav { min-width: 0; }
   .admin-side-brand { padding: 2px 6px 10px; border-bottom: 0; }
   .admin-side-brand strong { font-size: 18px; }
   .admin-sidebar nav { padding-top: 5px; display: flex; overflow-x: auto; }
